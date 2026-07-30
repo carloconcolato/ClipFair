@@ -1,0 +1,49 @@
+{
+  "name": "clipfair-app",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:status": "prisma migrate status",
+    "db:seed": "prisma db seed",
+    "db:prod:generate": "prisma generate --schema prisma/postgresql/schema.prisma",
+    "db:prod:deploy": "prisma migrate deploy --schema prisma/postgresql/schema.prisma",
+    "db:prod:seed": "prisma db seed --schema prisma/postgresql/schema.prisma",
+    "db:legacy:claim": "tsx scripts/claim-legacy-group.ts"
+  },
+  "dependencies": {
+    "@better-auth/prisma-adapter": "^1.6.25",
+    "@prisma/client": "^6.19.3",
+    "better-auth": "^1.6.25",
+    "lucide-react": "^1.27.0",
+    "next": "16.2.12",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "server-only": "^0.0.1",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.2.12",
+    "prisma": "^6.19.0",
+    "tailwindcss": "^4",
+    "tsx": "^4.23.1",
+    "typescript": "^5",
+    "vitest": "^4.1.10"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  }
+}
