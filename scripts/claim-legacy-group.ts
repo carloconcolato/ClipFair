@@ -4,9 +4,9 @@ import {
   createHmac,
   randomBytes,
 } from "node:crypto";
-import { PrismaClient } from "@prisma/client";
+import { createPrismaClient } from "../lib/prisma-client";
 
-const prisma = new PrismaClient();
+const prisma = createPrismaClient();
 const email = process.env.LEGACY_CLAIM_EMAIL?.trim().toLowerCase();
 const groupSlug = process.env.LEGACY_GROUP_SLUG || "clipfair-bestand";
 

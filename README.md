@@ -15,8 +15,8 @@ gesamte Gruppe werden gemeinsam bestätigt.
   Einladungslink
 - vollständiger Gruppen-Kontext in URLs (`/g/[slug]/…`) und serverseitige
   Mandantentrennung
-- echte Mitglieder statt manuell angelegter Personen
-- 27 unabhängige Spielkopien je neu erstellter Gruppe
+- echte Mitglieder mit optionalem TikTok-Namen
+- ein eigener, bearbeitbarer Spielekatalog je Gruppe, basierend auf 27 Vorlagen
 - faire, dauerhaft gespeicherte Clip-Zuteilung je Runde
 - expliziter Session-Start mit anschließender Struktursperre
 - ausschließlich eigene Clipdaten bearbeitbar
@@ -24,104 +24,168 @@ gesamte Gruppe werden gemeinsam bestätigt.
 - teilnahmebezogene Gruppenfairness
 - unveränderliches Aktivitätsprotokoll
 - gemeinsame Bestätigung kritischer Aktionen
-- gruppenbezogener JSON-Export
+- gruppenbezogener JSON-Export zur Datensicherung
 
 ## Technischer Aufbau
 
 - Next.js 16 App Router, React 19 und TypeScript
-- Prisma 6
-- SQLite für die unkomplizierte lokale Entwicklung
-- separates PostgreSQL-Schema und Initialmigration für Produktion
+- Prisma 6 mit PostgreSQL und dem JavaScript-Query-Engine-Modus
+- `@prisma/adapter-pg` als PostgreSQL-Treiberadapter
 - Better Auth mit E-Mail/Passwort, Datenbank-Sessions und Datenbank-Rate-Limit
 - Zod für serverseitige Eingabevalidierung
-- Vitest für Domain- und Integrationsprüfungen
+- Vitest für Domain- und PostgreSQL-Integrationsprüfungen
 
 Autorisierung findet in `lib/authz.ts` nahe an jedem Datenzugriff statt. Jede
 gruppenbezogene Route prüft Anmeldung, aktive Mitgliedschaft, Gruppenzugehörigkeit
 des Datensatzes und die konkrete Änderungsberechtigung. Eine Gruppen-ID aus dem
 Browser allein gilt nie als Berechtigungsnachweis.
 
-## Lokale Entwicklung
+## Lokale PostgreSQL-Entwicklung
 
-Voraussetzungen: Node.js 20.9+ und npm 10+.
+Voraussetzungen: Node.js 20.9+, npm 10+ und eine lokale PostgreSQL-Instanz.
+SQLite wird auch lokal nicht mehr unterstützt.
+
+Eine lokale PostgreSQL-Instanz kann beispielsweise mit Prisma Dev gestartet
+werden. Die festen Ports machen die Instanz bei späteren Starts wiederauffindbar:
+
+```powershell
+npx prisma dev --detach --name clipfair --port 51213 --db-port 51214 --shadow-db-port 51215
+```
+
+Prisma Dev zeigt anschließend eine direkte PostgreSQL-Verbindungs-URL an.
+Alternativ kann eine selbst verwaltete PostgreSQL-Instanz verwendet werden.
+
+Danach:
 
 ```powershell
 npm install
 Copy-Item .env.example .env
+# DATABASE_URL in .env durch die lokal ausgegebene PostgreSQL-URL ersetzen.
+# Zusätzlich zwei unterschiedliche lokale Secrets eintragen.
+npm run db:generate
 npm run db:deploy
 npm run db:seed
 npm run dev
 ```
 
-Danach ist ClipFair unter [http://localhost:3000](http://localhost:3000)
-erreichbar. Die erste Seite ist die Anmeldung; nach der Registrierung folgt die
-Gruppenübersicht.
+ClipFair ist anschließend unter
+[http://localhost:3000](http://localhost:3000) erreichbar. Die erste Seite ist
+die Anmeldung; nach der Registrierung folgt die Gruppenübersicht.
 
-Die Werte für `BETTER_AUTH_SECRET` und `GROUP_CODE_ENCRYPTION_KEY` müssen
-unterschiedliche, zufällige Geheimnisse sein. Die im Beispiel enthaltenen
-Platzhalter dürfen nicht öffentlich eingesetzt werden. Ohne gesetzte Secrets
-verwendet die App ausschließlich in lokaler Nicht-Produktionsumgebung klar
-gekennzeichnete Entwicklungswerte.
+`BETTER_AUTH_SECRET` und `GROUP_CODE_ENCRYPTION_KEY` müssen unterschiedliche,
+zufällige Geheimnisse sein. Die Platzhalter aus `.env.example` dürfen nicht in
+Produktion verwendet werden. Echte `.env`-Dateien werden nicht versioniert.
 
-## Datenbank und Migrationen
+## Prisma und Migrationen
 
-Lokale SQLite-Befehle:
+Es gibt nur noch ein aktives Prisma-Schema und eine Migrationshistorie:
+
+- Schema: `prisma/schema.prisma`
+- Migrationen: `prisma/migrations`
+- Seed: `prisma/seed.ts`
+
+Die wichtigsten Befehle:
 
 ```powershell
 npm run db:generate
+npm run db:migrate
+npm run db:deploy
+npm run db:status
+npm run db:seed
+```
+
+`db:migrate` ist ausschließlich für die Entwicklung gedacht. In Deployment und
+CI wird immer `db:deploy` verwendet. Das Seed ist idempotent und legt exakt die
+27 `GameTemplate`-Datensätze an; Konten, Gruppen, Mitglieder, Sessions und Clips
+werden nicht automatisch erzeugt.
+
+Die Migration `20260730180000_initial_postgresql` wurde aus einem leeren
+PostgreSQL-Schema erzeugt. Sie enthält alle Tabellen, Enums, Indizes,
+Eindeutigkeitsregeln und Fremdschlüssel für Better Auth, Gruppen,
+Mitgliedschaften, Spiele, Sessions, Clips, Aktivitätsprotokolle und
+Bestätigungsanfragen.
+
+Die früheren SQLite-Migrationen sind bewusst nicht Teil der aktiven
+Migrationshistorie. Diese Initialmigration ist für eine leere PostgreSQL-
+Datenbank bestimmt und darf nicht ungeprüft auf eine bereits befüllte Datenbank
+angewendet werden. Vor der Übernahme bestehender SQLite-Daten muss die
+SQLite-Datei gesichert und ein separater, einmaliger Datentransfer in eine
+bereits migrierte PostgreSQL-Datenbank durchgeführt und fachlich geprüft werden.
+Die Umstellung verändert oder löscht keine lokale `.env`- oder SQLite-Datei.
+
+## Integrationstests mit PostgreSQL
+
+Die Integrationstests akzeptieren ausschließlich eine PostgreSQL-URL. Verwende
+dafür eine isolierte Testdatenbank, niemals die Entwicklungs- oder
+Produktionsdatenbank:
+
+```powershell
+$env:TEST_DATABASE_URL="<PostgreSQL-URL der isolierten Testdatenbank>"
+$env:DATABASE_URL=$env:TEST_DATABASE_URL
 npm run db:deploy
 npm run db:seed
-npm run db:status
+npm test
 ```
 
-Das Seed legt idempotent exakt 27 `GameTemplate`-Datensätze an. Es erzeugt keine
-Konten, Mitglieder, Gruppen, Sessions oder Clips.
+Die Tests prüfen unter anderem Account-Erstellung und Login, Zugriffsschutz,
+mehrere Gruppen pro Nutzer, Codes und Rate-Limit, Einladungsgrenzen,
+Cross-Group-IDOR, gleiche Gruppenrechte, persönliche Clip-Kontrolle,
+Session-Sperre, Ersatzclips, historische Mitgliedschaften, Fairness und
+Gemeinschaftsfreigaben.
 
-Die Migration `20260730120000_accounts_groups` übernimmt das bisherige Modell
-verlustfrei in die historische Gruppe `clipfair-bestand`:
+## Serverless und Vercel
 
-- bisherige Personen werden historische Mitgliedschaften,
-- Spiel-IDs, Session-IDs und Clip-IDs bleiben erhalten,
-- Session-Teilnahmen, Clip-Zuteilungen und Ersatzbeziehungen bleiben verknüpft,
-- kontolose historische Personen sind keine aktiven Abstimmenden.
+Der Prisma Client wird zentral in `lib/prisma-client.ts` erstellt. Er verwendet
+den JavaScript-Query-Engine-Modus und den PostgreSQL-Treiberadapter; dadurch
+werden keine nativen Prisma-Query-Engine-Binaries im Serverless-Bundle benötigt.
+`lib/db.ts` verhindert in der Entwicklung zusätzliche Clients durch Hot Reload.
 
-Nach Registrierung eines Kontos kann die Bestandsgruppe einmalig und bewusst
-zugeordnet werden:
+In Produktion ist die Poolgröße pro Instanz standardmäßig `1`. Sie kann über
+`DATABASE_POOL_MAX` angepasst werden. Für Serverless muss `DATABASE_URL` auf
+eine TLS-geschützte, gepoolte PostgreSQL-Verbindung des Datenbankanbieters
+zeigen. Migrationen sollten über eine kontrollierte CI-/Release-Phase laufen,
+nicht parallel in mehreren Vercel-Builds.
 
-```powershell
-$env:LEGACY_CLAIM_EMAIL="konto@example.com"
-npm run db:legacy:claim
-```
+`postinstall` führt `prisma generate` aus. `prisma migrate deploy` verändert
+ausschließlich das Schema; das idempotente Seed wird beim ersten Deployment
+separat ausgeführt.
 
-Das Skript gibt keine Gruppencodes aus. Nach der Zuordnung ist der Code nur
-angemeldet in den Gruppeneinstellungen sichtbar.
+## Erstes Produktions-Deployment
 
-## PostgreSQL in Produktion
-
-Für Produktion wird `prisma/postgresql/schema.prisma` mit der zugehörigen
-Initialmigration verwendet. `DATABASE_URL` muss eine PostgreSQL-Verbindung sein.
-
-```powershell
-npm run db:prod:generate
-npm run db:prod:deploy
-npm run db:prod:seed
-npm run build
-npm start
-```
-
-Erforderliche Produktionsvariablen:
+1. Eine leere PostgreSQL-Datenbank anlegen und ein Backup-/Restore-Konzept
+   einrichten.
+2. Folgende Produktionsvariablen ausschließlich im Secret-Manager des Hosters
+   setzen:
 
 ```dotenv
 DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/DATABASE?schema=public"
 BETTER_AUTH_URL="https://clipfair.example"
-BETTER_AUTH_SECRET="<zufälliges Secret>"
+BETTER_AUTH_SECRET="<zufälliges Secret mit mindestens 32 Zeichen>"
 GROUP_CODE_ENCRYPTION_KEY="<anderes zufälliges Secret>"
+DATABASE_POOL_MAX="1"
 NODE_ENV="production"
 ```
 
-Migrationen, Seed und Build sollten im Deployment in dieser Reihenfolge laufen.
-Backups, TLS, Datenbank-Pooling und Secret-Rotation gehören in die
-Hosting-Infrastruktur.
+3. In einer einmalig laufenden CI-/Release-Umgebung mit diesen Variablen:
+
+```powershell
+npm ci
+npm run db:generate
+npm run db:deploy
+npm run db:seed
+npm run build
+```
+
+4. Erst nach erfolgreicher Migration und Seed-Prüfung das gebaute Vercel-
+   Deployment freigeben. Vercel startet Next.js selbst; `npm start` ist dort
+   nicht nötig. Auf einer klassischen Node-Plattform folgt stattdessen:
+
+```powershell
+npm start
+```
+
+Bei einer bereits befüllten Zieldatenbank müssen Migration und Datenübernahme
+vorher separat geplant, gesichert und in einer Staging-Kopie getestet werden.
 
 ## Gemeinschaftsfreigaben
 
@@ -133,33 +197,27 @@ Mitglieder:
 - 2 aktive Mitglieder: 2 Bestätigungen
 - ab 3 aktiven Mitgliedern: 2 Bestätigungen
 
-Bei einer erzwungenen Entfernung ist die betroffene Person ausdrücklich nicht
-bestätigungsberechtigt. Der Schwellenwert wird deshalb aus den übrigen aktiven
-Mitgliedern berechnet: eine übrige Person genügt allein, bei mindestens zwei
-übrigen Personen werden zwei Bestätigungen verlangt. Die betroffene Person kann
-ihre eigene Entfernung weder beantragen noch bestätigen. Alle Ausführungen
-geschehen atomar in einer Datenbanktransaktion.
+Bei einer erzwungenen Entfernung ist die betroffene Person nicht
+bestätigungsberechtigt. Der Schwellenwert wird aus den übrigen aktiven
+Mitgliedern berechnet. Alle Ausführungen geschehen atomar in einer
+Datenbanktransaktion.
 
 ## Qualitätsprüfungen
 
+Mit gesetzter PostgreSQL-Test-URL:
+
 ```powershell
-npm test
-npm run lint
+$env:DATABASE_URL=$env:TEST_DATABASE_URL
+npx prisma validate
 npx tsc --noEmit
+npm run lint
+npm test
 npm run build
 ```
 
-Die Integrationstests prüfen unter anderem Account-Erstellung und Login,
-Zugriffsschutz, mehrere Gruppen pro Nutzer, Codes und Rate-Limit,
-Einladungsgrenzen, Cross-Group-IDOR, gleiche Gruppenrechte, persönliche
-Clip-Kontrolle, Session-Sperre, Ersatzclips, historische Mitgliedschaften,
-teilnahmebezogene Fairness und Gemeinschaftsfreigaben.
-
 ## Bewusste Grenzen
 
-- keine automatische E-Mail-Verifizierung oder Passwort-zurücksetzen-Mail;
-  das Auth-Modell enthält bereits Verifizierungsdatensätze und kann erweitert
-  werden
+- keine automatische E-Mail-Verifizierung oder Passwort-zurücksetzen-Mail
 - keine echten Video-Uploads oder automatische TikTok-Veröffentlichung
 - kein Import des JSON-Exports, um unkontrolliertes Überschreiben zu vermeiden
 - kein Push- oder E-Mail-Versand für offene Gemeinschaftsanfragen

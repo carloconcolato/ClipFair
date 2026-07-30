@@ -38,9 +38,7 @@ export const auth = betterAuth({
       : []),
   ],
   database: prismaAdapter(prisma, {
-    provider: process.env.DATABASE_URL?.startsWith("postgres")
-      ? "postgresql"
-      : "sqlite",
+    provider: "postgresql",
   }),
   emailAndPassword: {
     enabled: true,

@@ -2,7 +2,6 @@ import {
   ClipStatus,
   CriticalActionStatus,
   CriticalActionType,
-  PrismaClient,
 } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { auth } from "@/lib/auth";
@@ -18,6 +17,7 @@ import {
   createInvite,
   joinGroupByCode,
 } from "@/lib/groups";
+import { prisma } from "@/lib/db";
 import { consumeRateLimit } from "@/lib/security";
 import {
   addRound,
@@ -27,7 +27,6 @@ import {
 } from "@/lib/sessions";
 import { getMembersWithStatistics } from "@/lib/statistics";
 
-const prisma = new PrismaClient();
 const marker = `vitest-${Date.now()}`;
 const password = "SehrSicher!234";
 const userIds: string[] = [];
@@ -102,7 +101,30 @@ afterAll(async () => {
   await prisma.rateLimit.deleteMany({
     where: { key: { startsWith: marker } },
   });
-  await prisma.group.deleteMany({ where: { id: { in: groupIds } } });
+  await prisma.$transaction(async (tx) => {
+    const groupFilter = { in: groupIds };
+    await tx.criticalActionApproval.deleteMany({
+      where: { request: { groupId: groupFilter } },
+    });
+    await tx.criticalActionRequest.deleteMany({
+      where: { groupId: groupFilter },
+    });
+    await tx.activityLog.deleteMany({ where: { groupId: groupFilter } });
+    await tx.groupInvite.deleteMany({ where: { groupId: groupFilter } });
+    await tx.clip.deleteMany({ where: { groupId: groupFilter } });
+    await tx.sessionParticipant.deleteMany({
+      where: { session: { groupId: groupFilter } },
+    });
+    await tx.shootingSession.deleteMany({
+      where: { groupId: groupFilter },
+    });
+    await tx.game.deleteMany({ where: { groupId: groupFilter } });
+    await tx.groupJoinCode.deleteMany({ where: { groupId: groupFilter } });
+    await tx.groupMembership.deleteMany({
+      where: { groupId: groupFilter },
+    });
+    await tx.group.deleteMany({ where: { id: groupFilter } });
+  });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
   await prisma.$disconnect();
 });

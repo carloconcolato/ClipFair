@@ -12,6 +12,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    setupFiles: ["./tests/setup-postgresql.ts"],
     pool: "threads",
     maxWorkers: 1,
     fileParallelism: false,
