@@ -6,14 +6,17 @@ import { requireGroupMember } from "@/lib/authz";
 import { createCriticalAction } from "@/lib/critical-actions";
 import { prisma } from "@/lib/db";
 import { createFairRounds } from "@/lib/domain";
-import { enrichSession, getSessionOrThrow } from "@/lib/sessions";
+import {
+  archiveExpiredSessions,
+  enrichSession,
+  getSessionOrThrow,
+} from "@/lib/sessions";
 
 const patchSchema = z.object({
   title: z.string().trim().min(2).max(120).optional(),
   date: z.coerce.date().optional(),
   notes: z.string().trim().max(2000).nullable().optional(),
   gameId: z.string().cuid().optional(),
-  archived: z.boolean().optional(),
   participantIds: z.array(z.string().cuid()).min(1).max(50).optional(),
   rounds: z.coerce.number().int().min(1).max(20).optional(),
 });
@@ -26,6 +29,7 @@ export async function GET(request: Request, context: Context) {
     const { membership } = await requireGroupMember(groupId, {
       requestHeaders: request.headers,
     });
+    await archiveExpiredSessions(prisma, groupId);
     return Response.json(
       enrichSession(
         await getSessionOrThrow(prisma, groupId, id),
@@ -46,12 +50,6 @@ export async function PATCH(request: Request, context: Context) {
     const input = patchSchema.parse(await request.json());
     const result = await prisma.$transaction(async (tx) => {
       const current = await getSessionOrThrow(tx, groupId, id);
-      if (input.archived === false) {
-        throw new AppError(
-          "Das Reaktivieren einer archivierten Session benötigt eine Gemeinschaftsfreigabe.",
-          409,
-        );
-      }
       const structureChanged =
         input.participantIds !== undefined ||
         input.rounds !== undefined ||
@@ -127,19 +125,15 @@ export async function PATCH(request: Request, context: Context) {
           notes: input.notes,
           gameId: input.gameId,
           rounds: allocationChanged ? rounds : undefined,
-          archivedAt: input.archived ? new Date() : undefined,
-          status: input.archived ? SessionStatus.ARCHIVED : undefined,
         },
       });
       await logActivity(tx, {
         groupId,
         actorMembershipId: membership.id,
-        action: input.archived ? "SESSION_ARCHIVED" : "SESSION_UPDATED",
+        action: "SESSION_UPDATED",
         entityType: "SESSION",
         entityId: id,
-        description: input.archived
-          ? `${current.title} wurde archiviert.`
-          : `${current.title} wurde in der Vorbereitung aktualisiert.`,
+        description: `${current.title} wurde in der Vorbereitung aktualisiert.`,
       });
       return enrichSession(
         await getSessionOrThrow(tx, groupId, id),

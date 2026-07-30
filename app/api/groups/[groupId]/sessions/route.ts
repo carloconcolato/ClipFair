@@ -1,7 +1,12 @@
 import { apiError } from "@/lib/api";
 import { requireGroupMember } from "@/lib/authz";
 import { prisma } from "@/lib/db";
-import { createSession, enrichSession, sessionInclude } from "@/lib/sessions";
+import {
+  archiveExpiredSessions,
+  createSession,
+  enrichSession,
+  sessionInclude,
+} from "@/lib/sessions";
 import { sessionSchema } from "@/lib/validation";
 
 type Context = { params: Promise<{ groupId: string }> };
@@ -12,6 +17,7 @@ export async function GET(request: Request, context: Context) {
     const { membership } = await requireGroupMember(groupId, {
       requestHeaders: request.headers,
     });
+    await archiveExpiredSessions(prisma, groupId);
     const sessions = await prisma.shootingSession.findMany({
       where: { groupId },
       include: sessionInclude,

@@ -16,6 +16,8 @@ import {
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
+export const SESSION_AUTO_ARCHIVE_DAYS = 30;
+
 export const sessionInclude = {
   game: true,
   createdBy: {
@@ -64,6 +66,13 @@ function domainClips(session: SessionWithRelations) {
   }));
 }
 
+export function getAutoArchiveAt(endedAt: Date | string | null) {
+  if (!endedAt) return null;
+  const date = new Date(endedAt);
+  date.setUTCDate(date.getUTCDate() + SESSION_AUTO_ARCHIVE_DAYS);
+  return date;
+}
+
 export function enrichSession(
   session: SessionWithRelations,
   viewerMembershipId?: string,
@@ -78,8 +87,12 @@ export function enrichSession(
     session.rounds,
   );
   const draft = session.status === SessionStatus.DRAFT;
+  const readOnly =
+    session.status === SessionStatus.ENDED ||
+    session.status === SessionStatus.ARCHIVED;
   return {
     ...session,
+    autoArchiveAt: getAutoArchiveAt(session.endedAt),
     participants: session.participants.map((participant) => ({
       ...participant,
       personId: participant.membershipId,
@@ -93,7 +106,7 @@ export function enrichSession(
         Boolean(viewerMembershipId) &&
         clip.membershipId === viewerMembershipId &&
         session.status !== SessionStatus.DRAFT &&
-        session.status !== SessionStatus.ARCHIVED,
+        !readOnly,
     })),
     progress,
     actions: {
@@ -104,8 +117,55 @@ export function enrichSession(
       canReroll: draft,
       canEditParticipants: draft,
       structureLocked: !draft,
+      canFinish: Boolean(session.startedAt) && !readOnly,
+      readOnly,
     },
   };
+}
+
+export async function archiveExpiredSessions(
+  db: PrismaClient,
+  groupId: string,
+  now = new Date(),
+) {
+  const cutoff = new Date(now);
+  cutoff.setUTCDate(cutoff.getUTCDate() - SESSION_AUTO_ARCHIVE_DAYS);
+
+  return db.$transaction(async (tx) => {
+    const candidates = await tx.shootingSession.findMany({
+      where: {
+        groupId,
+        status: SessionStatus.ENDED,
+        endedAt: { lte: cutoff },
+      },
+      select: { id: true, title: true },
+    });
+    let archivedCount = 0;
+    for (const session of candidates) {
+      const archived = await tx.shootingSession.updateMany({
+        where: {
+          id: session.id,
+          groupId,
+          status: SessionStatus.ENDED,
+          endedAt: { lte: cutoff },
+        },
+        data: {
+          status: SessionStatus.ARCHIVED,
+          archivedAt: now,
+        },
+      });
+      if (archived.count === 0) continue;
+      archivedCount += 1;
+      await logActivity(tx, {
+        groupId,
+        action: "SESSION_AUTO_ARCHIVED",
+        entityType: "SESSION",
+        entityId: session.id,
+        description: `${session.title} wurde 30 Tage nach dem Beenden automatisch archiviert.`,
+      });
+    }
+    return archivedCount;
+  });
 }
 
 export async function getSessionOrThrow(
@@ -143,6 +203,12 @@ export async function refreshSessionStatus(
     },
   });
   if (!session) throw new AppError("Session nicht gefunden.", 404);
+  if (
+    session.status === SessionStatus.ENDED ||
+    session.status === SessionStatus.ARCHIVED
+  ) {
+    return session;
+  }
   if (session.status === SessionStatus.DRAFT && !session.startedAt) return session;
   const derived = deriveSessionStatus(
     session.clips.map((clip) => ({
@@ -267,6 +333,49 @@ export async function startSession(
       entityType: "SESSION",
       entityId: sessionId,
       description: `${updated.title} wurde gestartet. Die Struktur ist jetzt gesperrt.`,
+    });
+    return enrichSession(
+      await getSessionOrThrow(tx, groupId, sessionId),
+      actorMembershipId,
+    );
+  });
+}
+
+export async function finishSession(
+  db: PrismaClient,
+  groupId: string,
+  sessionId: string,
+  actorMembershipId: string,
+) {
+  return db.$transaction(async (tx) => {
+    const session = await getSessionOrThrow(tx, groupId, sessionId);
+    if (!session.startedAt || session.status === SessionStatus.DRAFT) {
+      throw new AppError(
+        "Die Session muss zuerst gestartet werden, bevor sie beendet werden kann.",
+        409,
+      );
+    }
+    if (
+      session.status === SessionStatus.ENDED ||
+      session.status === SessionStatus.ARCHIVED
+    ) {
+      throw new AppError("Diese Session ist bereits beendet.", 409);
+    }
+    const updated = await tx.shootingSession.update({
+      where: { id: sessionId },
+      data: {
+        status: SessionStatus.ENDED,
+        endedAt: new Date(),
+        archivedAt: null,
+      },
+    });
+    await logActivity(tx, {
+      groupId,
+      actorMembershipId,
+      action: "SESSION_ENDED",
+      entityType: "SESSION",
+      entityId: sessionId,
+      description: `${updated.title} wurde beendet und ist jetzt schreibgeschützt.`,
     });
     return enrichSession(
       await getSessionOrThrow(tx, groupId, sessionId),

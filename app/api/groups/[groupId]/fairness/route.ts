@@ -2,7 +2,11 @@ import { ClipStatus, SessionStatus } from "@prisma/client";
 import { apiError } from "@/lib/api";
 import { requireGroupMember } from "@/lib/authz";
 import { prisma } from "@/lib/db";
-import { enrichSession, sessionInclude } from "@/lib/sessions";
+import {
+  archiveExpiredSessions,
+  enrichSession,
+  sessionInclude,
+} from "@/lib/sessions";
 import { getMembersWithStatistics } from "@/lib/statistics";
 
 type Context = { params: Promise<{ groupId: string }> };
@@ -13,10 +17,16 @@ export async function GET(request: Request, context: Context) {
     const { membership } = await requireGroupMember(groupId, {
       requestHeaders: request.headers,
     });
+    await archiveExpiredSessions(prisma, groupId);
     const [people, sessions, replacements] = await Promise.all([
       getMembersWithStatistics(prisma, groupId),
       prisma.shootingSession.findMany({
-        where: { groupId, status: { not: SessionStatus.ARCHIVED } },
+        where: {
+          groupId,
+          status: {
+            notIn: [SessionStatus.ENDED, SessionStatus.ARCHIVED],
+          },
+        },
         include: sessionInclude,
         orderBy: { date: "desc" },
       }),
@@ -25,6 +35,11 @@ export async function GET(request: Request, context: Context) {
           groupId,
           replacementForId: { not: null },
           status: ClipStatus.PLANNED,
+          session: {
+            status: {
+              notIn: [SessionStatus.ENDED, SessionStatus.ARCHIVED],
+            },
+          },
         },
         include: {
           membership: true,

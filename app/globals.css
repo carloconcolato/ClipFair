@@ -473,10 +473,69 @@ a.card:hover {
 
 .session-list-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
   border-top: 1px solid var(--line);
   padding: 8px;
+}
+
+.session-collections {
+  display: grid;
+  gap: 30px;
+}
+
+.session-collection {
+  display: grid;
+  gap: 13px;
+}
+
+.collection-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.collection-heading h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.collection-heading p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.archive-vault {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 13px;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+}
+
+.archive-vault summary {
+  display: flex;
+  cursor: pointer;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.archive-vault summary > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.archive-vault > p {
+  margin: 10px 0 14px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .card-topline {
@@ -607,6 +666,12 @@ a.card:hover {
   border-color: rgba(94, 226, 160, 0.25);
   background: rgba(94, 226, 160, 0.1);
   color: var(--green);
+}
+
+.status-ended {
+  border-color: rgba(162, 134, 255, 0.28);
+  background: rgba(162, 134, 255, 0.1);
+  color: #c4b3ff;
 }
 
 .status-discarded {
@@ -2480,6 +2545,12 @@ details.discarded-clips summary {
 }
 
 @media (min-width: 1050px) {
+  .sessions-filter-bar {
+    grid-template-columns:
+      minmax(280px, 1fr)
+      repeat(3, minmax(150px, 220px));
+  }
+
   .group-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

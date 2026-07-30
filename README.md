@@ -19,6 +19,8 @@ gesamte Gruppe werden gemeinsam bestätigt.
 - ein eigener, bearbeitbarer Spielekatalog je Gruppe, basierend auf 27 Vorlagen
 - faire, dauerhaft gespeicherte Clip-Zuteilung je Runde
 - expliziter Session-Start mit anschließender Struktursperre
+- automatisch gespeicherte Zwischenstände und explizit beendete Sessions
+- schreibgeschützte vergangene Sessions mit automatischer Archivierung nach 30 Tagen
 - ausschließlich eigene Clipdaten bearbeitbar
 - Ersatzclips für verworfene Aufnahmen
 - teilnahmebezogene Gruppenfairness
@@ -132,6 +134,21 @@ mehrere Gruppen pro Nutzer, Codes und Rate-Limit, Einladungsgrenzen,
 Cross-Group-IDOR, gleiche Gruppenrechte, persönliche Clip-Kontrolle,
 Session-Sperre, Ersatzclips, historische Mitgliedschaften, Fairness und
 Gemeinschaftsfreigaben.
+
+## Session-Lebenszyklus
+
+Neu erstellte Sessions beginnen als Entwurf. Änderungen am Entwurf sowie alle
+Clip-Statusänderungen nach dem Aufnahmestart werden direkt in PostgreSQL
+gespeichert; ein Verlassen der Session oder der App verwirft den Zwischenstand
+nicht.
+
+Nach dem Aufnahmestart kann jedes aktive Gruppenmitglied die Session explizit
+beenden. Sie erscheint anschließend unter „Vergangene Sessions“ und ist
+serverseitig vollständig schreibgeschützt. 30 Tage nach `endedAt` wird sie beim
+nächsten Gruppen- oder Session-Aufruf automatisch archiviert und im
+eingeklappten Archivbereich weiterhin lesbar gehalten. Das Zurückholen aus dem
+Archiv benötigt wie bisher eine Gemeinschaftsfreigabe und verschiebt die
+Session lediglich zurück zu den schreibgeschützten vergangenen Sessions.
 
 ## Serverless und Vercel
 

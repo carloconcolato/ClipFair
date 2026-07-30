@@ -21,7 +21,9 @@ import { prisma } from "@/lib/db";
 import { consumeRateLimit } from "@/lib/security";
 import {
   addRound,
+  archiveExpiredSessions,
   createSession,
+  finishSession,
   getSessionOrThrow,
   startSession,
 } from "@/lib/sessions";
@@ -320,6 +322,53 @@ describe("Sessions, persönliche Clips und Fairness", () => {
         (participant) => participant.membershipId === memberA3,
       ),
     ).toBe(true);
+  });
+
+  it("beendet Sessions explizit und sperrt danach alle Clip-Änderungen", async () => {
+    const ended = await finishSession(
+      prisma,
+      groupA.id,
+      alphaSessionId,
+      memberA1,
+    );
+    expect(ended.status).toBe("ENDED");
+    expect(ended.endedAt).toBeTruthy();
+    expect(ended.actions.readOnly).toBe(true);
+    expect(ended.autoArchiveAt).toBeTruthy();
+
+    const ownClip = ended.clips.find(
+      (clip) =>
+        clip.membershipId === memberA1 && clip.status !== ClipStatus.DISCARDED,
+    )!;
+    await expect(
+      updateClip(prisma, groupA.id, memberA1, ownClip.id, {
+        status: ClipStatus.READY,
+      }),
+    ).rejects.toThrow("schreibgeschützt");
+  });
+
+  it("archiviert beendete Sessions nach 30 Tagen automatisch", async () => {
+    await startSession(prisma, groupB.id, betaSessionId, memberB1);
+    await finishSession(prisma, groupB.id, betaSessionId, memberB1);
+    await prisma.shootingSession.update({
+      where: { id: betaSessionId },
+      data: { endedAt: new Date("2026-01-01T00:00:00.000Z") },
+    });
+
+    expect(
+      await archiveExpiredSessions(
+        prisma,
+        groupB.id,
+        new Date("2026-02-01T00:00:00.000Z"),
+      ),
+    ).toBe(1);
+    expect(
+      (
+        await prisma.shootingSession.findUniqueOrThrow({
+          where: { id: betaSessionId },
+        })
+      ).status,
+    ).toBe("ARCHIVED");
   });
 
   it("führt kritische Aktionen erst nach unterschiedlichen Bestätigungen aus", async () => {

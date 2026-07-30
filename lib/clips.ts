@@ -45,9 +45,13 @@ export async function updateClip(
         409,
       );
     }
-    if (clip.session.status === SessionStatus.ARCHIVED) {
+    if (
+      clip.session.status === SessionStatus.ENDED ||
+      clip.session.status === SessionStatus.ARCHIVED
+    ) {
       throw new AppError(
-        "Clips einer archivierten Session sind schreibgeschützt.",
+        "Clips einer beendeten oder archivierten Session sind schreibgeschützt.",
+        409,
       );
     }
     if (

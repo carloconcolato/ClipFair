@@ -21,12 +21,16 @@ export default function SessionsPage() {
   const [status, setStatus] = useState("");
   const [game, setGame] = useState("");
   const [month, setMonth] = useState("");
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [actionMessage, setActionMessage] = useState("");
 
   const games = useMemo(
     () =>
       Array.from(
-        new Map((data || []).map((session) => [session.game.id, session.game])).values(),
+        new Map(
+          (data || []).map((session) => [session.game.id, session.game]),
+        ).values(),
       ),
     [data],
   );
@@ -48,26 +52,33 @@ export default function SessionsPage() {
     });
   }, [data, game, month, query, status]);
 
-  async function archive(session: SessionView) {
+  const openSessions = filtered.filter(
+    (session) => !["ENDED", "ARCHIVED"].includes(session.status),
+  );
+  const pastSessions = filtered.filter((session) => session.status === "ENDED");
+  const archivedSessions = filtered.filter(
+    (session) => session.status === "ARCHIVED",
+  );
+
+  async function restore(session: SessionView) {
     setActionError("");
+    setActionMessage("");
     try {
-      if (session.status === "ARCHIVED") {
-        await requestJson("/api/critical-actions", {
-          method: "POST",
-          body: JSON.stringify({
-            type: "RESTORE_SESSION",
-            targetId: session.id,
-          }),
-        });
-      } else {
-        await requestJson(`/api/sessions/${session.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({ archived: true }),
-        });
-      }
+      await requestJson("/api/critical-actions", {
+        method: "POST",
+        body: JSON.stringify({
+          type: "RESTORE_SESSION",
+          targetId: session.id,
+        }),
+      });
+      setActionMessage(
+        "Das Zurückholen wurde als Gemeinschaftsaktion beantragt.",
+      );
       await reload();
     } catch (caught) {
-      setActionError(caught instanceof Error ? caught.message : "Aktion fehlgeschlagen.");
+      setActionError(
+        caught instanceof Error ? caught.message : "Aktion fehlgeschlagen.",
+      );
     }
   }
 
@@ -80,12 +91,44 @@ export default function SessionsPage() {
       return;
     }
     setActionError("");
+    setActionMessage("");
     try {
       await requestJson(`/api/sessions/${session.id}`, { method: "DELETE" });
+      setActionMessage("Die Löschung wurde als Gemeinschaftsaktion beantragt.");
       await reload();
     } catch (caught) {
-      setActionError(caught instanceof Error ? caught.message : "Löschen fehlgeschlagen.");
+      setActionError(
+        caught instanceof Error ? caught.message : "Löschen fehlgeschlagen.",
+      );
     }
+  }
+
+  function renderSessions(sessions: SessionView[], archived = false) {
+    return (
+      <div className="session-grid">
+        {sessions.map((session) => (
+          <div className="session-list-item" key={session.id}>
+            <SessionCard session={session} />
+            <div className="session-list-actions">
+              {archived && (
+                <button
+                  className="button ghost small"
+                  onClick={() => void restore(session)}
+                >
+                  Zurückholen beantragen
+                </button>
+              )}
+              <button
+                className="button danger small"
+                onClick={() => void remove(session)}
+              >
+                <Trash2 size={15} /> Löschung beantragen
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
   }
 
   return (
@@ -93,7 +136,7 @@ export default function SessionsPage() {
       <PageHeader
         eyebrow="Planung"
         title="Sessions"
-        description="Alle Aufnahmepläne mit fairem Zuteilungs-, Aufnahme- und Veröffentlichungsfortschritt."
+        description="Offene Aufnahmepläne, beendete Sessions und das langfristige Archiv."
         action={
           <Link href="/sessions/new" className="button">
             <Plus size={18} /> Neue Session
@@ -101,7 +144,7 @@ export default function SessionsPage() {
         }
       />
 
-      <div className="filter-bar">
+      <div className="filter-bar sessions-filter-bar">
         <label className="search-field">
           <Search size={17} aria-hidden="true" />
           <input
@@ -113,18 +156,27 @@ export default function SessionsPage() {
         </label>
         <label className="field">
           <span>Status</span>
-          <select value={status} onChange={(event) => setStatus(event.target.value)}>
+          <select
+            value={status}
+            onChange={(event) => setStatus(event.target.value)}
+          >
             <option value="">Alle Status</option>
             <option value="DRAFT">Entwurf</option>
             <option value="ACTIVE">Aktiv</option>
             <option value="RECORDING_COMPLETE">Aufnahme abgeschlossen</option>
-            <option value="PUBLICATION_COMPLETE">Veröffentlichung abgeschlossen</option>
+            <option value="PUBLICATION_COMPLETE">
+              Veröffentlichung abgeschlossen
+            </option>
+            <option value="ENDED">Beendet</option>
             <option value="ARCHIVED">Archiviert</option>
           </select>
         </label>
         <label className="field">
           <span>Spiel</span>
-          <select value={game} onChange={(event) => setGame(event.target.value)}>
+          <select
+            value={game}
+            onChange={(event) => setGame(event.target.value)}
+          >
             <option value="">Alle Spiele</option>
             {games.map((item) => (
               <option value={item.id} key={item.id}>
@@ -143,33 +195,72 @@ export default function SessionsPage() {
         </label>
       </div>
 
-      {actionError && <Notice tone="warning">{actionError}</Notice>}
+      {(actionMessage || actionError) && (
+        <div className="feedback-stack">
+          {actionMessage && <Notice tone="success">{actionMessage}</Notice>}
+          {actionError && <Notice tone="warning">{actionError}</Notice>}
+        </div>
+      )}
+
       {loading ? (
         <LoadingState label="Sessions werden geladen …" />
       ) : error ? (
         <ErrorState message={error} retry={reload} />
       ) : filtered.length ? (
-        <div className="session-grid">
-          {filtered.map((session) => (
-            <div className="session-list-item" key={session.id}>
-              <SessionCard session={session} />
-              <div className="session-list-actions">
-                <button
-                  className="button ghost small"
-                  onClick={() => void archive(session)}
-                >
-                  <Archive size={15} />
-                  {session.status === "ARCHIVED" ? "Reaktivieren" : "Archivieren"}
-                </button>
-                <button
-                  className="button danger small"
-                  onClick={() => void remove(session)}
-                >
-                  <Trash2 size={15} /> Löschung beantragen
-                </button>
+        <div className="session-collections">
+          {openSessions.length > 0 && (
+            <section className="session-collection">
+              <div className="collection-heading">
+                <div>
+                  <h2>Offene Sessions</h2>
+                  <p>
+                    Entwürfe und gestartete Sessions bleiben gespeichert und
+                    können später fortgesetzt werden.
+                  </p>
+                </div>
+                <span className="chip">{openSessions.length}</span>
               </div>
-            </div>
-          ))}
+              {renderSessions(openSessions)}
+            </section>
+          )}
+
+          {pastSessions.length > 0 && (
+            <section className="session-collection">
+              <div className="collection-heading">
+                <div>
+                  <h2>Vergangene Sessions</h2>
+                  <p>
+                    Beendete Sessions sind schreibgeschützt und werden nach 30
+                    Tagen automatisch archiviert.
+                  </p>
+                </div>
+                <span className="chip">{pastSessions.length}</span>
+              </div>
+              {renderSessions(pastSessions)}
+            </section>
+          )}
+
+          {archivedSessions.length > 0 && (
+            <details
+              className="archive-vault"
+              open={archiveOpen || status === "ARCHIVED"}
+              onToggle={(event) =>
+                setArchiveOpen(event.currentTarget.open)
+              }
+            >
+              <summary>
+                <span>
+                  <Archive size={17} /> Archivierte Sessions
+                </span>
+                <span className="chip">{archivedSessions.length}</span>
+              </summary>
+              <p>
+                Langfristig abgelegte Sessions bleiben vollständig einsehbar,
+                aber schreibgeschützt.
+              </p>
+              {renderSessions(archivedSessions, true)}
+            </details>
+          )}
         </div>
       ) : (
         <EmptyState

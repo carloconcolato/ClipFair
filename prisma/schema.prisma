@@ -19,6 +19,7 @@ enum SessionStatus {
   ACTIVE
   RECORDING_COMPLETE
   PUBLICATION_COMPLETE
+  ENDED
   ARCHIVED
 }
 
@@ -248,6 +249,7 @@ model ShootingSession {
   rounds                Int                  @default(1)
   status                SessionStatus        @default(DRAFT)
   startedAt             DateTime?
+  endedAt               DateTime?
   archivedAt            DateTime?
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
@@ -258,6 +260,7 @@ model ShootingSession {
   clips                 Clip[]
 
   @@index([groupId, status, date])
+  @@index([groupId, status, endedAt])
   @@index([groupId, gameId])
 }
 

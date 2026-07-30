@@ -30,6 +30,7 @@ export const sessionStatusLabels: Record<SessionView["status"], string> = {
   ACTIVE: "Aktiv",
   RECORDING_COMPLETE: "Aufnahme abgeschlossen",
   PUBLICATION_COMPLETE: "Veröffentlichung abgeschlossen",
+  ENDED: "Beendet",
   ARCHIVED: "Archiviert",
 };
 

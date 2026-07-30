@@ -46,6 +46,7 @@ export function SessionDetailClient({ id }: { id: string }) {
   const [swapOpen, setSwapOpen] = useState(false);
   const [sessionEditOpen, setSessionEditOpen] = useState(false);
   const [startArmed, setStartArmed] = useState(false);
+  const [finishArmed, setFinishArmed] = useState(false);
   const [actionMessage, setActionMessage] = useState("");
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState("");
@@ -106,7 +107,9 @@ export function SessionDetailClient({ id }: { id: string }) {
     return <ErrorState message={sessionApi.error} retry={sessionApi.reload} />;
   }
 
+  const ended = session.status === "ENDED";
   const archived = session.status === "ARCHIVED";
+  const readOnly = ended || archived;
 
   return (
     <>
@@ -127,24 +130,38 @@ export function SessionDetailClient({ id }: { id: string }) {
         action={<StatusBadge status={session.status} />}
       />
 
-      {(actionMessage ||
-        actionError ||
-        archived ||
-        (session.actions.structureLocked && !archived)) && (
+      {(actionMessage || actionError || readOnly || session.actions.structureLocked) && (
         <div className="feedback-stack">
           {actionMessage && <Notice tone="success">{actionMessage}</Notice>}
           {actionError && <Notice tone="warning">{actionError}</Notice>}
           {archived && (
-          <Notice tone="warning">
-            Diese Session ist archiviert und deshalb schreibgeschützt.
-          </Notice>
+            <Notice tone="warning">
+              Diese Session ist archiviert, vollständig einsehbar und
+              schreibgeschützt.
+            </Notice>
           )}
-          {session.actions.structureLocked && !archived && (
-          <Notice tone="success">
-            <CheckCircle2 size={16} /> Aufnahme gestartet: Teilnehmende,
-            Rundenzahl, Spiel und Clip-Zuteilungen sind verbindlich gesperrt.
-            Jedes Mitglied bearbeitet weiterhin nur die eigenen Clips.
-          </Notice>
+          {ended && (
+            <Notice tone="success">
+              <CheckCircle2 size={16} /> Beendet am{" "}
+              {session.endedAt && formatDate(session.endedAt, true)}. Diese
+              Session ist nur noch einsehbar und wird am{" "}
+              {session.autoArchiveAt && formatDate(session.autoArchiveAt)}{" "}
+              automatisch archiviert.
+            </Notice>
+          )}
+          {!readOnly && (
+            <Notice>
+              <CheckCircle2 size={16} /> Dein Zwischenstand wird direkt
+              gespeichert. Du kannst die Session oder die App verlassen und
+              später hier weiterarbeiten.
+            </Notice>
+          )}
+          {session.actions.structureLocked && !readOnly && (
+            <Notice tone="success">
+              <CheckCircle2 size={16} /> Aufnahme gestartet: Teilnehmende,
+              Rundenzahl, Spiel und Clip-Zuteilungen sind verbindlich gesperrt.
+              Jedes Mitglied bearbeitet weiterhin nur die eigenen Clips.
+            </Notice>
           )}
         </div>
       )}
@@ -227,7 +244,11 @@ export function SessionDetailClient({ id }: { id: string }) {
           <div className="section-header clip-plan-header">
             <div>
               <h2>Clip-Plan</h2>
-              <p>Status direkt während der Aufnahme aktualisieren</p>
+              <p>
+                {readOnly
+                  ? "Schreibgeschützter Stand dieser Session"
+                  : "Status direkt während der Aufnahme aktualisieren"}
+              </p>
             </div>
             <div className="tabs">
               <button
@@ -326,7 +347,7 @@ export function SessionDetailClient({ id }: { id: string }) {
                         <ClipCard
                           key={clip.id}
                           clip={clip}
-                          archived={archived}
+                          archived={readOnly}
                           busy={busy === clip.id}
                           onStatus={changeStatus}
                           onEdit={setEditingClip}
@@ -356,7 +377,7 @@ export function SessionDetailClient({ id }: { id: string }) {
                       <ClipCard
                         key={clip.id}
                         clip={clip}
-                        archived={archived}
+                        archived={readOnly}
                         busy={busy === clip.id}
                         onStatus={changeStatus}
                         onEdit={setEditingClip}
@@ -396,7 +417,9 @@ export function SessionDetailClient({ id }: { id: string }) {
               <button
                 className="icon-button"
                 aria-label="Session bearbeiten"
-                disabled={archived || peopleApi.loading}
+                disabled={
+                  !session.actions.canEditParticipants || peopleApi.loading
+                }
                 onClick={() => setSessionEditOpen(true)}
               >
                 <Pencil size={16} />
@@ -435,7 +458,7 @@ export function SessionDetailClient({ id }: { id: string }) {
                 <Avatar key={person.id} person={person} />
               ))}
             </div>
-            {!session.actions.canEditParticipants && !archived && (
+            {!session.actions.canEditParticipants && !readOnly && (
               <div style={{ marginTop: 14 }}>
                 <Notice tone="warning">
                   Die Session-Struktur ist seit dem expliziten Aufnahmestart
@@ -444,10 +467,44 @@ export function SessionDetailClient({ id }: { id: string }) {
               </div>
             )}
             <div className="button-row" style={{ marginTop: 16 }}>
-              <button
-                className="button secondary small"
-                onClick={() => {
-                  if (archived) {
+              {session.actions.canFinish && (
+                <>
+                  {finishArmed && (
+                    <button
+                      className="button ghost small"
+                      disabled={Boolean(busy)}
+                      onClick={() => setFinishArmed(false)}
+                    >
+                      Abbrechen
+                    </button>
+                  )}
+                  <button
+                    className="button small"
+                    disabled={Boolean(busy)}
+                    onClick={() => {
+                      if (!finishArmed) {
+                        setFinishArmed(true);
+                        return;
+                      }
+                      setFinishArmed(false);
+                      void sessionAction(
+                        "finish",
+                        `/api/sessions/${session.id}/finish`,
+                        { method: "POST" },
+                      );
+                    }}
+                  >
+                    <CheckCircle2 size={15} />
+                    {finishArmed
+                      ? "Beenden verbindlich bestätigen"
+                      : "Session beenden"}
+                  </button>
+                </>
+              )}
+              {archived && (
+                <button
+                  className="button secondary small"
+                  onClick={() => {
                     void requestJson("/api/critical-actions", {
                       method: "POST",
                       body: JSON.stringify({
@@ -457,7 +514,7 @@ export function SessionDetailClient({ id }: { id: string }) {
                     })
                       .then(() =>
                         setActionMessage(
-                          "Die Reaktivierung wurde als Gemeinschaftsaktion beantragt.",
+                          "Das Zurückholen wurde als Gemeinschaftsaktion beantragt.",
                         ),
                       )
                       .catch((caught: unknown) =>
@@ -467,21 +524,12 @@ export function SessionDetailClient({ id }: { id: string }) {
                             : "Anfrage fehlgeschlagen.",
                         ),
                       );
-                  } else {
-                    void sessionAction(
-                      "archive",
-                      `/api/sessions/${session.id}`,
-                      {
-                        method: "PATCH",
-                        body: JSON.stringify({ archived: true }),
-                      },
-                    );
-                  }
-                }}
-              >
-                <Archive size={15} />
-                {archived ? "Reaktivieren" : "Archivieren"}
-              </button>
+                  }}
+                >
+                  <Archive size={15} />
+                  In vergangene Sessions zurückholen
+                </button>
+              )}
             </div>
           </section>
         </aside>
@@ -489,7 +537,7 @@ export function SessionDetailClient({ id }: { id: string }) {
 
       <ClipEditModal
         clip={editingClip}
-        archived={archived}
+        archived={readOnly}
         onClose={() => setEditingClip(null)}
         onSaved={async () => {
           setEditingClip(null);

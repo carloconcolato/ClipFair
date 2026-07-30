@@ -21,7 +21,7 @@ const descriptions: Record<CriticalActionType, string> = {
   RESET_SESSION_TO_DRAFT: "Session in die Vorbereitung zurücksetzen",
   RESET_SESSION_ASSIGNMENTS: "Verbindliche Clip-Verteilung zurücksetzen",
   REMOVE_MEMBER: "Mitglied aus der Gruppe entfernen",
-  RESTORE_SESSION: "Archivierte Session wieder aktivieren",
+  RESTORE_SESSION: "Archivierte Session in vergangene Sessions zurückholen",
 };
 
 function threshold(memberCount: number) {
@@ -52,6 +52,17 @@ async function validateTarget(
       session.status !== SessionStatus.ARCHIVED
     ) {
       throw new AppError("Nur archivierte Sessions können reaktiviert werden.");
+    }
+    if (
+      (type === CriticalActionType.RESET_SESSION_TO_DRAFT ||
+        type === CriticalActionType.RESET_SESSION_ASSIGNMENTS) &&
+      (session.status === SessionStatus.ENDED ||
+        session.status === SessionStatus.ARCHIVED)
+    ) {
+      throw new AppError(
+        "Beendete und archivierte Sessions sind dauerhaft schreibgeschützt.",
+        409,
+      );
     }
     if (
       (type === CriticalActionType.RESET_SESSION_TO_DRAFT ||
@@ -183,8 +194,8 @@ async function executeAction(
       await tx.shootingSession.update({
         where: { id: request.targetId! },
         data: {
-          status: SessionStatus.DRAFT,
-          startedAt: null,
+          status: SessionStatus.ENDED,
+          endedAt: new Date(),
           archivedAt: null,
         },
       });

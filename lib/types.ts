@@ -98,8 +98,11 @@ export type SessionView = {
     | "ACTIVE"
     | "RECORDING_COMPLETE"
     | "PUBLICATION_COMPLETE"
+    | "ENDED"
     | "ARCHIVED";
+  endedAt: string | null;
   archivedAt: string | null;
+  autoArchiveAt: string | null;
   createdAt: string;
   updatedAt: string;
   game: Game;
@@ -129,6 +132,8 @@ export type SessionView = {
     canReroll: boolean;
     canEditParticipants: boolean;
     structureLocked: boolean;
+    canFinish: boolean;
+    readOnly: boolean;
   };
 };
 

@@ -2,7 +2,11 @@ import { ClipStatus, SessionStatus } from "@prisma/client";
 import { apiError } from "@/lib/api";
 import { requireGroupMember } from "@/lib/authz";
 import { prisma } from "@/lib/db";
-import { enrichSession, sessionInclude } from "@/lib/sessions";
+import {
+  archiveExpiredSessions,
+  enrichSession,
+  sessionInclude,
+} from "@/lib/sessions";
 
 type Context = { params: Promise<{ groupId: string }> };
 
@@ -18,13 +22,16 @@ export async function GET(request: Request, context: Context) {
     const { membership } = await requireGroupMember(groupId, {
       requestHeaders: request.headers,
     });
+    await archiveExpiredSessions(prisma, groupId);
     const groupScope = { groupId };
     const [sessions, readyClips, readyCount, recentPublished, nextPublish] =
       await Promise.all([
         prisma.shootingSession.findMany({
           where: {
             ...groupScope,
-            status: { not: SessionStatus.ARCHIVED },
+            status: {
+              notIn: [SessionStatus.ENDED, SessionStatus.ARCHIVED],
+            },
           },
           include: sessionInclude,
           orderBy: { date: "desc" },
@@ -33,7 +40,11 @@ export async function GET(request: Request, context: Context) {
           where: {
             ...groupScope,
             status: ClipStatus.READY,
-            session: { status: { not: SessionStatus.ARCHIVED } },
+            session: {
+              status: {
+                notIn: [SessionStatus.ENDED, SessionStatus.ARCHIVED],
+              },
+            },
           },
           include: {
             membership: true,
@@ -46,7 +57,11 @@ export async function GET(request: Request, context: Context) {
           where: {
             ...groupScope,
             status: ClipStatus.READY,
-            session: { status: { not: SessionStatus.ARCHIVED } },
+            session: {
+              status: {
+                notIn: [SessionStatus.ENDED, SessionStatus.ARCHIVED],
+              },
+            },
           },
         }),
         prisma.clip.findMany({
@@ -63,6 +78,11 @@ export async function GET(request: Request, context: Context) {
             ...groupScope,
             plannedPublishAt: { gte: new Date() },
             status: { notIn: [ClipStatus.PUBLISHED, ClipStatus.DISCARDED] },
+            session: {
+              status: {
+                notIn: [SessionStatus.ENDED, SessionStatus.ARCHIVED],
+              },
+            },
           },
           include: {
             membership: true,
